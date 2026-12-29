@@ -22,10 +22,10 @@ the NVR, controller, PDU and both uplink partners.
 | LAG | LACP on both ends, or none on both | `show trunks`, `show lacp` | `show interfaces port-channel` |
 | STP mode | RSTP/MSTP compatible with the ICX; same MST region if MSTP | `show spanning-tree` | `show spanning-tree` |
 | Root bridge | neither camera switch can become root | priority | priority |
-| Edge ports | camera ports are edge/portfast (avoids about 30 s of blocking) | `spanning-tree 1-16 admin-edge-port` | `spanning-tree portfast` |
+| Edge ports | camera ports are edge/portfast (avoids about 30 s of blocking) | `spanning-tree 1-8 admin-edge-port` | `spanning-tree portfast` |
 | BPDU guard | on edge ports on both, or neither | | |
-| PoE enabled | camera ports and sense port | `show power-over-ethernet brief` | `show power inline` |
-| PoE budget | sum of camera maximums fits; no camera over 15.4 W on the Dell | | |
+| PoE enabled | camera ports | `show power-over-ethernet brief` | `show power inline` |
+| PoE budget | sum of camera maximums fits; cameras over 15.4 W need a plan on the Dell (injector or reduced operation) | | |
 | PoE priority | same order | | |
 | IGMP snooping | same, if cameras use multicast | `show ip igmp` | `show ip igmp snooping` |
 | Port security, 802.1X, MAC limits | none that would block a moved camera | | |
@@ -40,16 +40,16 @@ the NVR, controller, PDU and both uplink partners.
 
 HP:
 
-    vlan 20 untagged 1-16
+    vlan 20 untagged 1-8
     vlan 20 tagged <uplink>
-    spanning-tree 1-16 admin-edge-port
+    spanning-tree 1-8 admin-edge-port
 
 Dell:
 
     vlan database
      vlan 20
     exit
-    interface range gigabitethernet 1/0/1-16
+    interface range gigabitethernet 1/0/1-8
      switchport mode access
      switchport access vlan 20
      spanning-tree portfast

@@ -4,8 +4,6 @@ controller:
   username: admin
   password_env: ABSW_WEB_PASSWORD
 
-sense_fitted: true          # PoE sense optocouplers wired; must match sense_fitted in the firmware
-
 pdu:                        # APC AP79xx over SNMPv1 is built in; override on/off/state for others
   host: pdu.example.lan
   community_env: PDU_COMMUNITY
@@ -15,10 +13,10 @@ primary:                    # HP 2920-48G-PoE+
   host: hp2920.example.lan
   username: admin
   password_env: ABSW_HP_PASSWORD
+  max_port_watts: 30        # 802.3at
   power:
     method: pdu             # pdu = cut the outlet(s); poe = disable PoE on the ports over SSH
     outlets: [3]
-    # sense_port: "48"      # required with method: poe
   required_config: []       # regexes that must appear in "show running-config"
 
 standby:                    # Dell PowerConnect 5548P
@@ -26,18 +24,24 @@ standby:                    # Dell PowerConnect 5548P
   host: dell5548.example.lan
   username: admin
   password_env: ABSW_DELL_PASSWORD
+  max_port_watts: 15.4      # 802.3af
   power:
     method: pdu             # use poe if the 5548P must stay on for other links
     outlets: [4]
-    # sense_port: "1/0/48"
   required_config:          # checked by verify_standby. Adjust to your VLANs and trunk.
     - "vlan"
 
-cameras:                    # name = camera name in Frigate
+# name = camera name in Frigate. 8 cameras is the base; list 4 or up to 16 to match your board.
+# Add watts: 30 to a camera that needs PoE+ (default 15.4).
+cameras:
   - {name: cam1, mac: "aa:bb:cc:00:00:01", vlan: 20, primary_port: "1", standby_port: "1/0/1"}
   - {name: cam2, mac: "aa:bb:cc:00:00:02", vlan: 20, primary_port: "2", standby_port: "1/0/2"}
   - {name: cam3, mac: "aa:bb:cc:00:00:03", vlan: 20, primary_port: "3", standby_port: "1/0/3"}
   - {name: cam4, mac: "aa:bb:cc:00:00:04", vlan: 20, primary_port: "4", standby_port: "1/0/4"}
+  - {name: cam5, mac: "aa:bb:cc:00:00:05", vlan: 20, primary_port: "5", standby_port: "1/0/5"}
+  - {name: cam6, mac: "aa:bb:cc:00:00:06", vlan: 20, primary_port: "6", standby_port: "1/0/6"}
+  - {name: cam7, mac: "aa:bb:cc:00:00:07", vlan: 20, primary_port: "7", standby_port: "1/0/7"}
+  - {name: cam8, mac: "aa:bb:cc:00:00:08", vlan: 20, primary_port: "8", standby_port: "1/0/8"}
 
 frigate:
   url: http://nvr.example.lan:5000      # or https://...:8971 with username/password_env

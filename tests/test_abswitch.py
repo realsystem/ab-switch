@@ -33,7 +33,6 @@ class Rack:
 class Ctl:
     def __init__(self, r): self.r = r
     def path(self): return self.r.path
-    def powered(self, side): return self.r.powered(side)
     def uptime(self): return 1000.0
 
     def move(self, side):
@@ -112,11 +111,12 @@ def test_dry_run_changes_nothing():
     assert r.events == []
 
 
-def test_second_failover_is_a_no_op():
+def test_second_failover_does_not_cycle_power_or_relays():
     r = Rack()
     failover(r)
     r.events.clear()
-    assert failover(r) == ab.OK and r.events == []
+    assert failover(r) == ab.OK
+    assert r.events == ["outlet 4 on"] and r.outlets[4]
 
 
 def test_primary_that_will_not_power_off_blocks_the_relays():
@@ -157,14 +157,39 @@ def test_camera_already_down_does_not_fail_the_run():
     assert failover(r) == ab.OK
 
 
-def test_poe_method_disables_camera_and_sense_ports():
+def test_poe_method_disables_camera_ports():
     cfg = copy.deepcopy(CFG)
-    cfg["standby"]["power"] = {"method": "poe", "sense_port": "1/0/48"}
+    cfg["standby"]["power"] = {"method": "poe"}
     r = Rack()
     r.outlets[4] = True
     r.poe_enabled["standby"] = False
     assert make(r, cfg).transfer("primary", "standby") == ab.OK
-    assert "1/0/48" in r.events[-1] and not r.hot_switched
+    assert "1/0/8" in r.events[-1] and not r.hot_switched
+
+
+def test_poe_plus_camera_down_on_af_switch_is_not_a_failure():
+    cfg = copy.deepcopy(CFG)
+    cfg["cameras"][1]["watts"] = 30
+    r = Rack()
+    fo = make(r, cfg)
+    assert fo.over_budget("standby") == {"cam2"} and fo.over_budget("primary") == set()
+    r.fail.add("unused")
+    fo.frigate.fps = lambda: {c["name"]: 0.0 if c["name"] == "cam2" and r.path == "standby" else 5.0
+                              for c in CFG["cameras"]}
+    assert fo.transfer("primary", "standby") == ab.OK
+
+
+def test_rejected_poe_command_is_an_error():
+    sw = ab.Switch(CFG["primary"])
+    sw._session = lambda fn: "HP(config)# no power-over-ethernet\nInvalid input: no"
+    with pytest.raises(ab.Failed):
+        sw.set_poe(["1"], False)
+
+
+def test_relay_only_move_ignores_power():
+    r = Rack()
+    make(r).move("standby")
+    assert r.path == "standby" and r.events == ["move standby"]
 
 
 def test_verify_standby_restores_power_state():
@@ -186,6 +211,12 @@ def test_apc_pdu_command_and_states(tmp_path):
     assert [pdu.state(o) for o in (1, 2, 3)] == ["on", "off", "unknown"]
     with pytest.raises(ab.Failed):
         ab.Pdu({"host": "x", "on": "false"}).set(1, True)
+
+
+def test_eight_channels_is_the_base():
+    assert generate.SIZES[0] == 8 and len(CFG["cameras"]) == 8
+    text = generate.yaml_config(8)
+    assert "PoE Present" not in text and "change_allowed" not in text
 
 
 @pytest.mark.parametrize("n", [4, 8, 16])

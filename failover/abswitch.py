@@ -6,6 +6,7 @@
     abswitch.py -c config.yaml rollback_to_2920
     abswitch.py -c config.yaml status
     abswitch.py -c config.yaml verify_standby
+    abswitch.py -c config.yaml switch primary|standby   # relays only
 
 Exit codes: 0 ok; 1 refused or aborted, cameras left on the source switch;
 2 switched, but verification failed; 3 state unknown, check by hand.
@@ -75,9 +76,6 @@ class Controller:
 
     def path(self):
         return self._call("GET", "text_sensor/Camera Path")["value"]
-
-    def powered(self, side):
-        return bool(self._call("GET", f"binary_sensor/{side.title()} PoE Present")["value"])
 
     def uptime(self):
         return float(self._call("GET", "sensor/Controller Uptime")["value"])
@@ -162,7 +160,9 @@ class Switch:
 
     def set_poe(self, ports, on):
         # Deliberately not saved: a reboot returns to the startup configuration.
-        self._session(lambda c: c.send_config_set(self.poe_commands(ports, on)))
+        out = self._session(lambda c: c.send_config_set(self.poe_commands(ports, on)))
+        if re.search(r"invalid input|unrecognized|incomplete command|^%", out, re.I | re.M):
+            raise Failed(f"switch {self.cfg['host']} rejected a PoE command:\n{out}")
 
     def poe_report(self):
         return self.show("show power inline" if self.driver == "dell55xx"
@@ -232,7 +232,6 @@ class Failover:
         self.settle = max(5, t.get("settle", 5))  # never shorter than the 5 s discharge wait
         self.t_power, self.t_boot = t.get("power", 30), t.get("boot", 300)
         self.t_streams, self.poll = t.get("streams", 240), t.get("poll", 5)
-        self.sense = cfg.get("sense_fitted", True)
         self.cameras = cfg["cameras"]
         self.min_fps = cfg["frigate"].get("min_fps", 1.0)
 
@@ -254,9 +253,12 @@ class Failover:
         return self.cfg[side]["power"]["method"]
 
     def poe_ports(self, side):
-        ports = [c[f"{side}_port"] for c in self.cameras]
-        sense = self.cfg[side]["power"].get("sense_port")
-        return ports + ([sense] if sense is not None else [])
+        return [c[f"{side}_port"] for c in self.cameras]
+
+    def over_budget(self, side):
+        """Cameras that need more than this switch can give one port."""
+        limit = self.cfg[side].get("max_port_watts", 30)
+        return {c["name"] for c in self.cameras if c.get("watts", 15.4) > limit}
 
     def power(self, side, on):
         word = "on" if on else "off"
@@ -272,8 +274,6 @@ class Failover:
 
     def power_off(self, side):
         self.power(side, False)
-        if self.sense:
-            self.wait(f"{side} PoE to disappear", lambda: not self.ctl.powered(side), self.t_power)
         self.sleep(self.settle)
 
     def move(self, side):
@@ -296,11 +296,6 @@ class Failover:
             path = self.ctl.path()
             if path != source:
                 warn.append(f"relays report '{path}', expected '{source}'")
-            if self.sense:
-                if not self.ctl.powered(source):
-                    warn.append(f"no PoE sensed on {source}: switch is down or the sensor is broken")
-                if self.ctl.powered(target):
-                    warn.append(f"PoE already present on {target}; it will be switched off first")
         except Failed as e:
             bad.append(str(e))
         for side in (source, target):
@@ -315,6 +310,9 @@ class Failover:
                 bad.append(f"{side} switch is not reachable, so its PoE cannot be switched")
         if self.method(source) == "pdu" and not self.sw[source].reachable():
             warn.append(f"{source} switch does not answer SSH (expected if it has failed)")
+        for name in sorted(self.over_budget(target)):
+            warn.append(f"{name} needs more power than the {target} switch gives per port; "
+                        "it may stay down or run with features off")
         try:
             down = {c["name"] for c in self.cameras} - self.healthy()
             if down:
@@ -326,8 +324,7 @@ class Failover:
     def verify(self, side, expected):
         """Problems after a move. expected = cameras that must come back."""
         self.wait(f"{side} switch management", self.sw[side].reachable, self.t_boot)
-        if self.sense:
-            self.wait(f"PoE from {side}", lambda: self.ctl.powered(side), self.t_power)
+        expected = expected - self.over_budget(side)
         problems, polls = [], []
 
         def streams():  # two good polls in a row, so one lucky sample does not pass
@@ -363,13 +360,13 @@ class Failover:
             log.error("%s", b)
         if bad:
             return ABORTED
-        if (self.sense and self.ctl.path() == target and self.ctl.powered(target)
-                and not self.ctl.powered(source)):
-            log.info("cameras are already on the %s switch; nothing to do", target)
-            return OK
+        moved = self.ctl.path() == target
         if dry_run:
-            log.info("dry run: would power off %s, power off %s, wait %ss, move relays, power on %s, "
-                     "verify", source, target, self.settle, target)
+            if moved:
+                log.info("dry run: relays are already on %s; would power it on and verify", target)
+            else:
+                log.info("dry run: would power off %s, power off %s, wait %ss, move relays, "
+                         "power on %s, verify", source, target, self.settle, target)
             return OK
         try:
             baseline = self.healthy()
@@ -378,6 +375,26 @@ class Failover:
         # With no usable baseline every camera has to come back.
         expected = baseline or {c["name"] for c in self.cameras}
 
+        if moved:  # finishing an earlier run: cycling power again would only add an outage
+            log.info("relays are already on %s", target)
+        else:
+            rc = self.cut_over(source, target)
+            if rc != OK:
+                return rc
+        try:
+            self.power(target, True)
+            problems = self.verify(target, expected)
+        except Failed as e:
+            problems = [str(e)]
+        for p in problems:
+            log.error("%s", p)
+        if problems:
+            return DEGRADED
+        log.info("done: cameras are on the %s switch", target)
+        return OK
+
+    def cut_over(self, source, target):
+        """Both switches off, then move the relays."""
         try:
             self.power_off(source)
             self.power_off(target)
@@ -395,16 +412,6 @@ class Failover:
                 self.restore(source)
                 return UNKNOWN
             return self.restore(source)
-        try:
-            self.power(target, True)
-            problems = self.verify(target, expected)
-        except Failed as e:
-            problems = [str(e)]
-        for p in problems:
-            log.error("%s", p)
-        if problems:
-            return DEGRADED
-        log.info("done: cameras are on the %s switch", target)
         return OK
 
     def restore(self, side):
@@ -418,9 +425,6 @@ class Failover:
     def status(self):
         path = self.ctl.path()
         log.info("relay path: %s", path)
-        if self.sense:
-            for s in SIDES:
-                log.info("%s PoE present: %s", s, self.ctl.powered(s))
         try:
             log.info("streaming: %s of %s", len(self.healthy()), len(self.cameras))
         except Failed as e:
@@ -462,8 +466,6 @@ def load(path):
             raise Failed(f"config: {side}.power.method must be pdu or poe")
         if power["method"] == "pdu" and not (power.get("outlets") and "pdu" in cfg):
             raise Failed(f"config: {side} needs power.outlets and a pdu: section")
-        if power["method"] == "poe" and cfg.get("sense_fitted", True) and power.get("sense_port") is None:
-            raise Failed(f"config: {side} uses poe with sense fitted, so power.sense_port is required")
     for c in cfg["cameras"]:
         for key in ("name", "mac", "vlan", "primary_port", "standby_port"):
             if key not in c:
@@ -484,6 +486,8 @@ def main(argv=None):
     sub.add_parser("rollback_to_2920")
     sub.add_parser("status")
     sub.add_parser("verify_standby")
+    sub.add_parser("switch", help="move the relays only: no PDU, switch or Frigate access").add_argument(
+        "side", choices=SIDES)
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if a.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
@@ -507,6 +511,10 @@ def main(argv=None):
                     log.error("last run left the cameras on %s, relays now report %s "
                               "(controller restarted?)", wanted, path)
                     return DEGRADED
+            return OK
+        if a.cmd == "switch":
+            fo.move(a.side)
+            intent.write_text(json.dumps({"path": a.side}))
             return OK
         if a.cmd == "verify_standby":
             return fo.verify_standby()

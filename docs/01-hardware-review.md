@@ -2,6 +2,9 @@
 
 Status: design review from datasheets and vendor documents. Nothing here has been built or measured.
 
+Base build: **8 channels**. 4 and 16 are options. Every channel carries 802.3af (15 W) or 802.3at (30 W).
+The board switches on command and does not sense or depend on PoE.
+
 ## 1. Changes to the baseline design
 
 | # | Finding | Effect if unchanged | Change |
@@ -28,12 +31,18 @@ powering the 5548P off cuts it. Move the link, or set `standby.power.method: poe
 - TX2-5V: 2 A at 30 V DC resistive, 220 V DC max switching, gold-clad, 10 uA / 10 mV minimum load
   ([Panasonic](https://industry.panasonic.eu/pd-374523/relays/relays/signal-relays-2a-or-less/tx-relays/tx2-5v)).
   Carrying PoE is well within rating.
-- **Breaking** 50+ V DC is above the 30 V rating point. The design never does it: both switches are
-  dead before a relay moves. Hot switching happens only on a fault (section 7).
+- **Switching live:** the board has no interlock, so a relay may open while delivering PoE. Panasonic gives
+  1 A as the maximum TX relay switching current at 60 V DC, resistive
+  ([technical information](https://industry.panasonic.eu/storage/custom-upload/Components/Relays/technical_information_relay_en.pdf)).
+  A 30 W port is 0.3 A per contact, 0.6 A if one contact of the pair opens last: inside the limit.
+  A real PoE load is not purely resistive and live switching wears contacts, so test it (bench F) and let
+  the script cut power first for routine failovers.
 - Use the standard contact (TX2), not the AgPd `-1` version (1 A).
 - The 5548P gives at most 15.4 W per port (802.3af), and without the MPS-600 supply that is on 24 ports
   ([Dell](https://i.dell.com/sites/content/shared-content/data-sheets/en/documents/powerconnect-5500-series-spec.pdf)).
-  A camera that needs PoE+ (PTZ, heaters, strong IR) will not run properly on it.
+  A 30 W camera works on the HP but may not on the Dell. The board passes either; the Dell limits it. For
+  such a camera, put a PoE+ injector between its Dell port and `J_SBY` (PoE off on that port, injector on a
+  standby PDU outlet), or accept reduced operation. Mark it `watts: 30` in the config until you do.
 
 ## 3. Coil drive and power
 
@@ -43,8 +52,8 @@ discontinued in favour of the ULN2803C.)
 
 | Channels | Relays | Coil current, all on | 5 V supply |
 |---|---|---|---|
+| **8 (base)** | 32 | 0.9 A | 2 A |
 | 4 | 16 | 0.45 A | 2 A |
-| 8 | 32 | 0.9 A | 2 A |
 | 16 | 64 | 1.8 A | **4 A** |
 
 The DS4E design would need 2.6 A for coils alone at 16 channels.
@@ -65,13 +74,12 @@ The DS4E design would need 2.6 A for coils alone at 16 channels.
 | 0 / 1 | I2C SDA / SCL | 4.7k pull-ups to 3.3 V |
 | 2 | W5500 MISO | strapping: 10k pull-up (ESPHome warns about it; expected) |
 | 3 / 4 | W5500 INT / RST | |
-| 5 | Primary PoE sense | |
+| 5 | unused | |
 | 6 / 7 / 10 | W5500 CLK / MOSI / CS | 10k pull-up on CS |
 | 8 | unused | strapping: 10k pull-up (DevKitM-1 also has its LED here) |
 | 9 | BOOT button | strapping |
 | 18 / 19 | USB | flashing and logs |
-| 20 | Standby PoE sense | UART RX, free because logs go over USB |
-| 21 | unused | UART TX, prints at boot |
+| 20 / 21 | unused | UART; 21 prints at boot |
 
 MCP23017 (address 0x20): channel 1-8 = GPA0-7, channel 9-16 = GPB0-7. Its pins are inputs at power-on, so
 relays stay released. Confirm the driver inputs stay low then, or add 100k pull-downs.
@@ -81,7 +89,8 @@ MCP23017 (0x21) and extend the generator.
 
 ## 5. Schematic
 
-Netlists, one row per pin: `hardware/netlist-4ch.csv`, `-8ch`, `-16ch`.
+Netlists, one row per pin: `hardware/netlist-8ch.csv` (base), `-4ch`, `-16ch`. 4 channels uses U2 only;
+16 adds a second driver (U3) and the MCP23017's port B.
 
 Each channel has three jacks: `J_CAM` (patch panel), `J_PRI`, `J_SBY`, and four relays.
 
@@ -95,21 +104,6 @@ Each channel has three jacks: `J_CAM` (patch panel), `J_PRI`, `J_SBY`, and four 
 `COM` = camera, `NC` = primary (HP), `NO` = standby (Dell). The netlist uses TX2 pin numbers
 (coil 1/12, COM 4/9, NC 3/10, NO 5/8). **Check them against the datasheet drawing before layout**; I could
 not retrieve the drawing.
-
-### PoE sense (needed for the interlock)
-
-A PoE switch only applies power to a device that presents a PoE signature, so use one small 802.3af
-splitter (12 V output) on a spare port of each switch:
-
-    splitter +12V --[2.2k]--> PC817 LED --> splitter GND      (about 5 mA)
-    PC817 collector -> GPIO5 (primary) or GPIO20 (standby);  emitter -> logic GND
-    1k / 0.5 W across the splitter output so it discharges quickly
-
-Firmware holds "present" for 5 s after the signal drops. It proves the switch's PoE supply is off, not
-that each camera port is: that is guaranteed only with `method: pdu`, or with `poe` when the script
-disables the camera ports and the sense port together.
-
-A broken sense wire reads "no PoE". The script therefore warns when the active side reads dead.
 
 ## 6. PCB layout
 
@@ -131,8 +125,9 @@ A broken sense wire reads "no PoE". The script therefore warns when the active s
 
 | Event | Result |
 |---|---|
+| Relay command while ports are powered | The relays switch. Cameras lose power briefly and restart on the other switch. |
 | 5 V coil supply lost | Relays release to primary. Cameras go dark if the primary is off. |
-| Controller reboot, power loss or OTA update while on standby | Same: relays release, switching live standby PoE. `abswitch.py status` reports the mismatch. Do not update firmware while on standby. |
+| Controller reboot, power loss or OTA update while on standby | Same: relays release. `abswitch.py status` reports the mismatch. Do not update firmware while on standby. |
 | Controller loses network | Relays hold. |
 | Controller crashes | The MCP23017 holds its outputs until the watchdog restarts the ESP32, which then releases them. |
 | PDU outlet restores power to the primary during standby | Harmless: its contacts are open. Still set outlets to stay off after a power cut. |
