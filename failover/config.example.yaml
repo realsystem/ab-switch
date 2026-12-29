@@ -1,0 +1,50 @@
+# Copy to config.yaml (git-ignored). Passwords come from environment variables, never this file.
+controller:
+  url: http://cam-ab.example.lan
+  username: admin
+  password_env: ABSW_WEB_PASSWORD
+
+sense_fitted: true          # PoE sense optocouplers wired; must match sense_fitted in the firmware
+
+pdu:                        # APC AP79xx over SNMPv1 is built in; override on/off/state for others
+  host: pdu.example.lan
+  community_env: PDU_COMMUNITY
+
+primary:                    # HP 2920-48G-PoE+
+  driver: hp
+  host: hp2920.example.lan
+  username: admin
+  password_env: ABSW_HP_PASSWORD
+  power:
+    method: pdu             # pdu = cut the outlet(s); poe = disable PoE on the ports over SSH
+    outlets: [3]
+    # sense_port: "48"      # required with method: poe
+  required_config: []       # regexes that must appear in "show running-config"
+
+standby:                    # Dell PowerConnect 5548P
+  driver: dell55xx
+  host: dell5548.example.lan
+  username: admin
+  password_env: ABSW_DELL_PASSWORD
+  power:
+    method: pdu             # use poe if the 5548P must stay on for other links
+    outlets: [4]
+    # sense_port: "1/0/48"
+  required_config:          # checked by verify_standby. Adjust to your VLANs and trunk.
+    - "vlan"
+
+cameras:                    # name = camera name in Frigate
+  - {name: cam1, mac: "aa:bb:cc:00:00:01", vlan: 20, primary_port: "1", standby_port: "1/0/1"}
+  - {name: cam2, mac: "aa:bb:cc:00:00:02", vlan: 20, primary_port: "2", standby_port: "1/0/2"}
+  - {name: cam3, mac: "aa:bb:cc:00:00:03", vlan: 20, primary_port: "3", standby_port: "1/0/3"}
+  - {name: cam4, mac: "aa:bb:cc:00:00:04", vlan: 20, primary_port: "4", standby_port: "1/0/4"}
+
+frigate:
+  url: http://nvr.example.lan:5000      # or https://...:8971 with username/password_env
+  min_fps: 1.0
+  # username: admin
+  # password_env: ABSW_FRIGATE_PASSWORD
+  # verify_tls: false
+  # rtsp_base: rtsp://nvr.example.lan:8554   # also pull each go2rtc restream with ffprobe
+
+timeouts: {settle: 5, power: 30, boot: 300, streams: 240, poll: 5}

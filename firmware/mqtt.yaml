@@ -1,0 +1,8 @@
+# Optional MQTT control. Add to a generated config:  packages: [!include mqtt.yaml]
+# reboot_timeout 0s for the same reason as the api: block.
+mqtt:
+  broker: !secret mqtt_broker
+  username: !secret mqtt_user
+  password: !secret mqtt_password
+  reboot_timeout: 0s
+  discovery: false   # Home Assistant already gets the entities over the native API

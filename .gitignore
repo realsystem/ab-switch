@@ -1,0 +1,8 @@
+firmware/secrets.yaml
+firmware/.esphome/
+firmware/.gitignore
+failover/config.yaml
+*.state.json
+*.lock
+__pycache__/
+.pytest_cache/
