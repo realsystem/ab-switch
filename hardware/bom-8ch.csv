@@ -17,4 +17,4 @@ R (optional),8,100 k,any,driver input pull-downs; fit if relays twitch at power-
 headers,1,pin headers/sockets for A1 and A2,any,set
 PCB,1,"4-layer, 100 ohm differential pairs",not designed yet,see hardware review section 6
 enclosure,1,1U rack case with jack cut-outs,any,
-patch cords,16,"Cat5e or better, to HP and Dell",any,existing camera cords feed J_CAM
+patch cords,16,"Cat5e or better, to both switches",any,existing camera cords feed J_CAM

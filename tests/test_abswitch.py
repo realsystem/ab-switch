@@ -181,7 +181,7 @@ def test_poe_plus_camera_down_on_af_switch_is_not_a_failure():
 
 def test_rejected_poe_command_is_an_error():
     sw = ab.Switch(CFG["primary"])
-    sw._session = lambda fn: "HP(config)# no power-over-ethernet\nInvalid input: no"
+    sw._session = lambda fn: "sw(config)# no power-over-ethernet\nInvalid input: no"
     with pytest.raises(ab.Failed):
         sw.set_poe(["1"], False)
 
@@ -199,11 +199,11 @@ def test_verify_standby_restores_power_state():
 
 
 def test_cli_commands_and_mac_matching():
-    hp, dell = ab.Switch(CFG["primary"]), ab.Switch(CFG["standby"])
-    assert hp.poe_commands(["1"], False) == ["interface 1", "no power-over-ethernet", "exit"]
-    assert dell.poe_commands(["1/0/1"], True)[1] == "power inline auto"
-    assert hp.learned("  aabbcc-000001   1", "aa:bb:cc:00:00:01", "1")
-    assert not hp.learned("  aabbcc-000001   11", "aa:bb:cc:00:00:01", "1")
+    a, b = ab.Switch(CFG["primary"]), ab.Switch(CFG["standby"])
+    assert a.poe_commands(["1"], False) == ["interface 1", "no power-over-ethernet", "exit"]
+    assert b.poe_commands(["1/0/1"], True)[1] == "power inline auto"
+    assert a.learned("  aabbcc-000001   1", "aa:bb:cc:00:00:01", "1")
+    assert not a.learned("  aabbcc-000001   11", "aa:bb:cc:00:00:01", "1")
 
 
 def test_apc_pdu_command_and_states(tmp_path):

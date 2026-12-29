@@ -11,14 +11,13 @@ The board switches on command and does not sense or depend on PoE.
 |---|---------|---------------------|--------|
 | 1 | DS4E-M-DC5V is obsolete ([DigiKey](https://www.digikey.com/en/products/detail/panasonic-industry/DS4E-M-DC5V/570751)). | You design a board around old stock. | 4 x TX2-5V (DPDT) per channel, one relay per pair. |
 | 2 | A ULN2803A drops about 1 V or more. With two DS4E coils (160 mA) on one output the coil sees about 3.7-3.9 V of 5 V; the relay's must-operate voltage is 3.5 V. | Works on the bench, fails warm or with a sagging supply. | TBD62083A (DMOS, same pinout). |
-| 3 | HP switches put PoE on pins 1-2 and 3-6, the "data" pairs ([HPE](https://support.hpe.com/hpesc/public/docDisplay?docId=sf000049265en_us&docLocale=en_US)), not 4/5/7/8. At 1000BASE-T all four pairs carry data. | Wrong assumptions in testing and fault finding. | Treat all four pairs as data and possibly power. All 8 are switched, so the wiring is unaffected. |
+| 3 | Many switches put PoE on pins 1-2 and 3-6, the "data" pairs, not 4/5/7/8. At 1000BASE-T all four pairs carry data. | Wrong assumptions in testing and fault finding. | Treat all four pairs as data and possibly power. All 8 are switched, so the wiring is unaffected. |
 | 4 | ESPHome's `api:` reboots the board after 15 min without a client ([docs](https://esphome.io/components/api/)). | Relays fall back to the primary switch while it is off: all cameras dark. | `reboot_timeout: 0s`. |
 | 5 | Baseline drives a relay from GPIO8, a strapping pin. The driver input loads it, which can block serial download mode. The C3 also has too few safe pins for 8 or 16 channels. | Unreliable flashing; no room to grow. | MCP23017 on I2C drives all channels. |
-| 6 | Cameras reach the NVR through a switch. | With the HP off, the NVR, controller or PDU may be unreachable. | Those three sit on the always-on switch (ICX6450), which has an uplink to both camera switches. |
+| 6 | Cameras reach the NVR through a switch. | With the primary off, the NVR, controller or PDU may be unreachable. | Those three sit on the always-on switch, which has an uplink to both camera switches. |
 
-**Check before using the 5548P as a cold standby:** `realsystem/homelab` records a 10G DAC from
-`k3s-worker-1` to the 5548P (`te2/0/2`, `proxmox/ansible/guest-prep.yml`). If that link is live,
-powering the 5548P off cuts it. Move the link, or set `standby.power.method: poe`.
+**Check before powering the standby switch off:** if anything else is plugged into it, that link goes down
+too. Move it, or set `standby.power.method: poe`.
 
 ## 2. Contacts and PoE ratings
 
@@ -38,11 +37,10 @@ powering the 5548P off cuts it. Move the link, or set `standby.power.method: poe
   A real PoE load is not purely resistive and live switching wears contacts, so test it (bench F) and let
   the script cut power first for routine failovers.
 - Use the standard contact (TX2), not the AgPd `-1` version (1 A).
-- The 5548P gives at most 15.4 W per port (802.3af), and without the MPS-600 supply that is on 24 ports
-  ([Dell](https://i.dell.com/sites/content/shared-content/data-sheets/en/documents/powerconnect-5500-series-spec.pdf)).
-  A 30 W camera works on the HP but may not on the Dell. The board passes either; the Dell limits it. For
-  such a camera, put a PoE+ injector between its Dell port and `J_SBY` (PoE off on that port, injector on a
-  standby PDU outlet), or accept reduced operation. Mark it `watts: 30` in the config until you do.
+- A standby switch that only does 802.3af gives at most 15.4 W per port. A 30 W camera then works on the
+  primary but may not on the standby. The board passes either; the switch limits it. For such a camera, put a
+  PoE+ injector between its standby port and `J_SBY` (PoE off on that port, injector on a standby PDU
+  outlet), or accept reduced operation. Mark it `watts: 30` in the config until you do.
 
 ## 3. Coil drive and power
 
@@ -101,7 +99,7 @@ Each channel has three jacks: `J_CAM` (patch panel), `J_PRI`, `J_SBY`, and four 
 | Kc | pin 4 | pin 5 |
 | Kd | pin 7 | pin 8 |
 
-`COM` = camera, `NC` = primary (HP), `NO` = standby (Dell). The netlist uses TX2 pin numbers
+`COM` = camera, `NC` = primary switch, `NO` = standby switch. The netlist uses TX2 pin numbers
 (coil 1/12, COM 4/9, NC 3/10, NO 5/8). **Check them against the datasheet drawing before layout**; I could
 not retrieve the drawing.
 
@@ -132,5 +130,5 @@ not retrieve the drawing.
 | Controller crashes | The MCP23017 holds its outputs until the watchdog restarts the ESP32, which then releases them. |
 | PDU outlet restores power to the primary during standby | Harmless: its contacts are open. Still set outlets to stay off after a power cut. |
 
-The fail-safe therefore means "back to the HP", which is safe only while the HP is healthy. If the HP is
-dead for good, move camera patch cords to the 5548P by hand rather than rely on the relays staying energised.
+The fail-safe therefore means "back to the primary", which is safe only while it is healthy. If it is
+dead for good, move camera patch cords to the standby switch by hand rather than rely on the relays staying energised.

@@ -23,6 +23,6 @@ No prices or stock checked. No PCB layout exists yet, so footprints are unconfir
 | pin headers/sockets for A1 and A2 | any | 1 | 1 | 1 | set |
 | 4-layer, 100 ohm differential pairs | not designed yet | 1 | 1 | 1 | see hardware review section 6 |
 | 1U rack case with jack cut-outs | any | 1 | 1 | 2 |  |
-| Cat5e or better, to HP and Dell | any | 16 | 8 | 32 | existing camera cords feed J_CAM |
+| Cat5e or better, to both switches | any | 16 | 8 | 32 | existing camera cords feed J_CAM |
 
 Only if a camera needs 30 W on standby: one PoE+ (802.3at) injector per such camera.

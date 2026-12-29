@@ -30,10 +30,10 @@ thermal camera or thermocouple, bench 5 V supply with current readout.
 
 | # | Test | Pass |
 |---|---|---|
-| C1 | On **each** switch, measure which pairs carry voltage with a tester | record it (HP expected 1-2 / 3-6; Dell not confirmed) |
+| C1 | On **each** switch, measure which pairs carry voltage with a tester | record it (1-2 / 3-6 is common) |
 | C2 | 15 W (802.3af) camera through the board on primary, then standby | powers up on both |
 | C3 | 30 W (802.3at) load on primary | negotiates PoE+, full power for 1 hour, no PoE faults |
-| C4 | Same 30 W load on standby | record what the Dell delivers (15.4 W limit) or test the injector path |
+| C4 | Same 30 W load on standby | record what the standby delivers or test the injector path |
 | C5 | Highest-draw camera, IR on, 1 hour | draw within budget |
 
 ## D. Link speed and integrity
@@ -72,7 +72,7 @@ All channels energised for 4 hours in the closed enclosure with cameras or 30 W 
 | F4 | 72 hours on standby | no camera gaps in Frigate |
 | F5 | PDU command that fails (wrong community) | aborts, relays not moved |
 | F6 | Unplug the controller's network before a failover | refuses at preflight |
-| F7 | Unplug one camera from the Dell side port | exit 2, camera named |
+| F7 | Unplug one camera from the standby side port | exit 2, camera named |
 | F8 | Primary switch already dead (unplug it) | failover still completes |
 | F9 | After F3, repeat A2 resistance on every contact | under 1 ohm |
 

@@ -8,25 +8,25 @@ pdu:                        # APC AP79xx over SNMPv1 is built in; override on/of
   host: pdu.example.lan
   community_env: PDU_COMMUNITY
 
-primary:                    # HP 2920-48G-PoE+
-  driver: hp
-  host: hp2920.example.lan
+primary:
+  driver: cli_a             # CLI style: cli_a or cli_b (see Switch in abswitch.py)
+  host: primary-sw.example.lan
   username: admin
-  password_env: ABSW_HP_PASSWORD
+  password_env: ABSW_PRIMARY_PASSWORD
   max_port_watts: 30        # 802.3at
   power:
     method: pdu             # pdu = cut the outlet(s); poe = disable PoE on the ports over SSH
     outlets: [3]
   required_config: []       # regexes that must appear in "show running-config"
 
-standby:                    # Dell PowerConnect 5548P
-  driver: dell55xx
-  host: dell5548.example.lan
+standby:
+  driver: cli_b
+  host: standby-sw.example.lan
   username: admin
-  password_env: ABSW_DELL_PASSWORD
+  password_env: ABSW_STANDBY_PASSWORD
   max_port_watts: 15.4      # 802.3af
   power:
-    method: pdu             # use poe if the 5548P must stay on for other links
+    method: pdu             # use poe if the standby must stay on for other links
     outlets: [4]
   required_config:          # checked by verify_standby. Adjust to your VLANs and trunk.
     - "vlan"

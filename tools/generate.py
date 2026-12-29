@@ -201,7 +201,7 @@ def bom_rows(n: int) -> list:
         ("headers", 1, "pin headers/sockets for A1 and A2", "any", "set"),
         ("PCB", 1, "4-layer, 100 ohm differential pairs", "not designed yet", "see hardware review section 6"),
         ("enclosure", 1 if n <= 8 else 2, "1U rack case with jack cut-outs", "any", ""),
-        ("patch cords", 2 * n, "Cat5e or better, to HP and Dell", "any", "existing camera cords feed J_CAM"),
+        ("patch cords", 2 * n, "Cat5e or better, to both switches", "any", "existing camera cords feed J_CAM"),
     ]
 
 

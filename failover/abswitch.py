@@ -2,8 +2,8 @@
 """Break-before-make failover of PoE cameras between two switches.
 
     abswitch.py -c config.yaml dry_run [failover|rollback]
-    abswitch.py -c config.yaml failover_to_5548p [--auto-rollback]
-    abswitch.py -c config.yaml rollback_to_2920
+    abswitch.py -c config.yaml failover_to_standby [--auto-rollback]
+    abswitch.py -c config.yaml rollback_to_primary
     abswitch.py -c config.yaml status
     abswitch.py -c config.yaml verify_standby
     abswitch.py -c config.yaml switch primary|standby   # relays only
@@ -112,9 +112,10 @@ class Pdu:
 
 
 class Switch:
-    """CLI access to one switch through netmiko. driver: hp (ArubaOS-Switch) or dell55xx."""
+    """CLI access to one switch through netmiko. driver is the CLI style:
+    cli_a uses "no power-over-ethernet", cli_b uses "power inline never"."""
 
-    DEVICE = {"hp": "hp_procurve", "dell55xx": "dell_powerconnect"}
+    DEVICE = {"cli_a": "hp_procurve", "cli_b": "dell_powerconnect"}  # netmiko platform ids
 
     def __init__(self, cfg):
         self.cfg = cfg
@@ -140,19 +141,19 @@ class Switch:
 
     def reachable(self):
         try:
-            self.show("show system" if self.driver == "dell55xx" else "show system-information")
+            self.show("show system" if self.driver == "cli_b" else "show system-information")
             return True
         except Failed as e:
             log.debug("%s", e)
             return False
 
     def port_token(self, port):
-        return f"gi{port}" if self.driver == "dell55xx" else str(port)
+        return f"gi{port}" if self.driver == "cli_b" else str(port)
 
     def poe_commands(self, ports, on):
         out = []
         for p in ports:
-            if self.driver == "hp":
+            if self.driver == "cli_a":
                 out += [f"interface {p}", "power-over-ethernet" if on else "no power-over-ethernet", "exit"]
             else:
                 out += [f"interface gigabitethernet {p}", f"power inline {'auto' if on else 'never'}", "exit"]
@@ -165,11 +166,11 @@ class Switch:
             raise Failed(f"switch {self.cfg['host']} rejected a PoE command:\n{out}")
 
     def poe_report(self):
-        return self.show("show power inline" if self.driver == "dell55xx"
+        return self.show("show power inline" if self.driver == "cli_b"
                          else "show power-over-ethernet brief")
 
     def mac_table(self, vlan):
-        return self.show(f"show mac address-table vlan {vlan}" if self.driver == "dell55xx"
+        return self.show(f"show mac address-table vlan {vlan}" if self.driver == "cli_b"
                          else f"show mac-address vlan {vlan}")
 
     def learned(self, table, mac, port):
@@ -480,10 +481,10 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("dry_run").add_argument("direction", nargs="?", default="failover",
                                            choices=["failover", "rollback"])
-    f = sub.add_parser("failover_to_5548p")
+    f = sub.add_parser("failover_to_standby")
     f.add_argument("--auto-rollback", action="store_true",
                    help="roll back if verification fails (needs a working primary)")
-    sub.add_parser("rollback_to_2920")
+    sub.add_parser("rollback_to_primary")
     sub.add_parser("status")
     sub.add_parser("verify_standby")
     sub.add_parser("switch", help="move the relays only: no PDU, switch or Frigate access").add_argument(
@@ -521,7 +522,7 @@ def main(argv=None):
         if a.cmd == "dry_run":
             src, dst = SIDES if a.direction == "failover" else SIDES[::-1]
             return fo.transfer(src, dst, dry_run=True)
-        src, dst = SIDES if a.cmd == "failover_to_5548p" else SIDES[::-1]
+        src, dst = SIDES if a.cmd == "failover_to_standby" else SIDES[::-1]
         rc = fo.transfer(src, dst)
         if rc in (OK, DEGRADED):
             intent.write_text(json.dumps({"path": dst}))
