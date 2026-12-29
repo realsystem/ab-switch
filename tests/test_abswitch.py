@@ -227,3 +227,15 @@ def test_generated_files_are_current_and_wired_once(n):
     pins = [(ref, pin) for ref, pin, *_ in rows]
     assert len(pins) == len(set(pins)), "a component pin is used twice"
     assert len({r for r, *_ in rows if r.startswith("K")}) == 4 * n
+
+
+@pytest.mark.parametrize("n", [4, 8, 16])
+def test_bom_matches_netlist(n):
+    refs = {line.split(",")[0] for line in generate.netlist(n).splitlines()[1:]}
+    qty = {row[0]: row[1] for row in generate.bom_rows(n)}
+    assert qty["K1.."] == sum(r.startswith("K") for r in refs)
+    assert qty["J*_CAM/PRI/SBY"] == sum(r.startswith("J") for r in refs)
+
+
+def test_bom_doc_is_current():
+    assert (generate.ROOT / "docs" / "04-bom.md").read_text() == generate.bom_doc()

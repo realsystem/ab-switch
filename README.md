@@ -17,7 +17,8 @@ Dell standby gives at most 15.4 W per port. The board switches whenever told to:
 | `docs/02-switch-parity.md` | HP vs Dell configuration checklist |
 | `docs/03-bench-test.md` | tests before racking |
 | `firmware/` | ESPHome configs: 8 channels (base), 4, 16 (generated) |
-| `hardware/` | netlists: 8 channels (base), 4, 16 (generated) |
+| `hardware/` | netlists and BOM CSVs: 8 channels (base), 4, 16 (generated) |
+| `docs/04-bom.md` | bill of materials for all three sizes (generated) |
 | `failover/` | `abswitch.py` and example config |
 | `tools/generate.py` | generator for any size up to 16 |
 
@@ -70,7 +71,7 @@ and VLAN. If the source will not power off or the relays do not move, cameras st
 |---|---|
 | `esphome config`, 4/8/16 channels and MQTT, ESPHome 2026.12.3 | passes |
 | `esphome compile` | **not run** (toolchain download blocked where this was written) |
-| Script logic with simulated switches, PDU, controller, Frigate | 19 tests pass: `pytest tests` |
+| Script logic with simulated switches, PDU, controller, Frigate | 23 tests pass: `pytest tests` |
 | Switch CLI commands and output parsing on real HP and Dell | **not run** |
 | APC SNMP OIDs | as used on an AP7930 in `realsystem/homelab`; not run from this script |
 | Relay pin numbers, PoE pairs on the 5548P | **verify** (docs/01, docs/03) |
